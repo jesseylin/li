@@ -1,8 +1,9 @@
 # 利
 
-A package with some utilities I find useful.
+Some utilities I find useful: a Julia package, and
+[flake-parts](https://flake.parts) modules for project flakes.
 
-## Install
+## Install the Julia package
 
 ```julia
 using Pkg
@@ -39,3 +40,54 @@ Italic, Bold, and Bold Italic) and **Fira Math** to be installed and
 discoverable by Makie/fontconfig; it `error()`s naming the missing family
 rather than falling back to a substitute font, since a silent substitution
 would be wrong for publication figures.
+
+## Flake modules
+
+`flakeModules` holds the parts my project flakes share:
+
+- `formatter` — `nix fmt` with one formatter per file type (Nix, Julia, Python,
+  R, SQL, shell, Clojure, Typst, Markdown).
+- `git-hooks` — [git-hooks.nix](https://github.com/cachix/git-hooks.nix) commit
+  hooks, installed for the current worktree only, and run by `nix flake check`.
+- `publication-fonts` — a devShell package,
+  `config.legacyPackages.publicationFonts`, with the fonts `Li.Plotting` needs.
+- `workflow-mwe` — a `tasks` option for Nix artifact pipelines, and a
+  `materialize` command that copies a task's output into the working tree.
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "https://channels.nixos.org/nixos-26.05/nixexprs.tar.zst";
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    li = {
+      url = "github:jesseylin/Li";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+  };
+
+  outputs = inputs @ {flake-parts, ...}:
+    flake-parts.lib.mkFlake {inherit inputs;} {
+      systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin"];
+      imports = [
+        inputs.li.flakeModules.formatter
+        inputs.li.flakeModules.git-hooks
+      ];
+      perSystem = {
+        config,
+        pkgs,
+        ...
+      }: {
+        # The `formatter` module's formatters, as a commit hook.
+        pre-commit.settings.hooks.treefmt.enable = true;
+
+        devShells.default = pkgs.mkShell {
+          # Installs the hooks on entry.
+          inputsFrom = [config.devShells.git-hooks];
+        };
+      };
+    };
+}
+```
+
+Add `.pre-commit-config.yaml`, which the devShell generates, to `.gitignore`.
